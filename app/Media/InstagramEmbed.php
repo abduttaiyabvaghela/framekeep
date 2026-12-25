@@ -1,6 +1,6 @@
 <?php
 
-namespace AppMediaInstagramEmbed;
+namespace App\Media\InstagramEmbed;
 
 use DOMDocument;
 use DOMXPath;

@@ -127,6 +127,72 @@ class LibraryTest extends TestCase
         $this->postJson("/api/v1/media/$second/download", ['quality' => 0])->assertForbidden();
     }
 
+    public function test_public_instagram_source_parsing_and_import_flow(): void
+    {
+        $user = $this->user('public-ig');
+        $this->actingAs($user);
+
+        $this->postJson('/api/v1/imports', ['platform' => 'instagram', 'source' => 'https://www.instagram.com/explore/'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('source');
+
+        $html = '<html><body><script type="application/json">'.json_encode([
+            'shortcode' => 'C12345abc',
+            'owner' => ['username' => 'creator'],
+            'caption' => ['text' => 'Alpine carousel'],
+            'taken_at' => 1700000100,
+            'carousel_media' => [
+                ['image_versions2' => ['candidates' => [['url' => 'https://scontent.cdninstagram.com/v/slide1.jpg']]]],
+                [
+                    'media_type' => 2,
+                    'image_versions2' => ['candidates' => [['url' => 'https://scontent.cdninstagram.com/v/slide2.jpg']]],
+                    'video_versions' => [['url' => 'https://scontent.fbcdn.net/v/slide2.mp4']],
+                ],
+            ],
+        ]).'</script></body></html>';
+
+        $parsed = \App\Media\InstagramEmbed\mediaFromPage($html, 'creator', 'C12345abc', 'post');
+        $this->assertCount(2, $parsed);
+
+        $this->app->instance(\App\Media\Instagram::class, new class($parsed) extends \App\Media\Instagram
+        {
+            public function __construct(private array $parsed) {}
+
+            public function page(string $source): \App\Media\ImportPage
+            {
+                $this->seen = $source;
+                $items = array_map(fn (array $item) => [
+                    'remote_id' => $item['id'],
+                    'type' => $item['video'] ? 'video' : 'photo',
+                    'title' => $item['title'],
+                    'permalink' => $item['original'],
+                    'thumbnail' => $item['thumb'],
+                    'published_at' => $item['time'] ? gmdate(DATE_ATOM, $item['time']) : null,
+                    'variants' => $item['asset'] ? [['label' => 'Original', 'url' => $item['asset']]] : [],
+                ], $this->parsed);
+
+                return new \App\Media\ImportPage('Instagram media', $items, null, '');
+            }
+
+            public ?string $seen = null;
+        });
+
+        $id = $this->postJson('/api/v1/imports', [
+            'platform' => 'instagram',
+            'source' => 'https://www.instagram.com/creator/p/C12345abc/?igsh=example',
+        ])->assertAccepted()
+            ->assertJsonPath('source', 'https://www.instagram.com/p/C12345abc/')
+            ->json('id');
+
+        $this->assertSame('https://www.instagram.com/p/C12345abc/', $this->app->make(\App\Media\Instagram::class)->seen);
+        $this->getJson("/api/v1/imports/$id")->assertOk()->assertJsonPath('status', 'completed');
+        $this->getJson("/api/v1/imports/$id/items")->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.type', 'photo')
+            ->assertJsonPath('data.1.type', 'video')
+            ->assertJsonPath('data.1.qualities.0.label', 'Original');
+    }
+
     public function test_connected_instagram_stores_an_encrypted_token_and_preserves_imports_on_disconnect(): void
     {
         config(['app.url' => 'https://framekeep.example.test', 'framekeep.instagram.app_id' => 'test-id',

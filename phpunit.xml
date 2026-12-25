@@ -10,5 +10,6 @@
         <env name="SESSION_DRIVER" value="array" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="LOG_CHANNEL" value="null" force="true"/>
+        <env name="FRAMEKEEP_ADMIN_IDS" value="" force="true"/>
     </php>
 </phpunit>

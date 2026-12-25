@@ -53,10 +53,6 @@
                     </label>
                     <button id="fetch-media" class="button primary" type="submit">Import media</button>
                 </form>
-                <div id="instagram-actions" hidden>
-                    <button type="button" class="button subtle" id="instagram-connect">Connect Instagram</button>
-                    <button type="button" class="button subtle" id="instagram-disconnect" hidden>Disconnect Instagram</button>
-                </div>
                 <p id="source-result" class="hint" role="status" hidden></p>
             </section>
             <section id="library-panel" class="library" aria-labelledby="library-title">
