@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Framekeep · Media Library</title>
-    <link rel="stylesheet" href="{{ asset('assets/style.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/library.css') }}">
-    <script type="module" src="{{ asset('assets/library.js') }}"></script>
+    <link rel="stylesheet" href="{{ asset('assets/style.css') }}?v={{ filemtime(public_path('assets/style.css')) }}">
+    <link rel="stylesheet" href="{{ asset('assets/library.css') }}?v={{ filemtime(public_path('assets/library.css')) }}">
+    <script type="module" src="{{ asset('assets/library.js') }}?v={{ filemtime(public_path('assets/library.js')) }}"></script>
 </head>
 <body>
 <div class="layout">
