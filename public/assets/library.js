@@ -2,13 +2,13 @@ const get = id => document.getElementById(id);
 const csrf = document.querySelector('meta[name="csrf-token"]');
 const pageQuery = new URLSearchParams(location.search);
 const platforms = {
-    instagram: {name: 'Instagram', heading: 'Instagram Media Library', intro: 'Browse public photos, videos, and reels — or connect your professional account for full history and stories.', label: 'Username or link', placeholder: '@username or Instagram link', hint: 'Enter a public username or a direct post, reel, or story link.', action: 'Import media', filters: ['photo', 'video', 'reel', 'story']},
+    instagram: {name: 'Instagram', heading: 'Instagram Media Library', intro: 'Browse and download public profiles, posts, and reels — no sign-in or password required. Connect your Instagram professional account for full history, active stories, or private/own media.', label: 'Username or link', placeholder: '@username or Instagram link', hint: 'Public profiles and links work with no password. Connecting Instagram is only required for full history, stories, or private/own accounts.', action: 'Import media', filters: ['photo', 'video', 'reel', 'story']},
     x: {name: 'X', heading: 'Media from X profiles', intro: 'Browse public photos and videos. Choose from the available video qualities when downloading.', label: 'Public username or link', placeholder: '@username or profile link', hint: 'Enter the username or link of a public X profile.', action: 'Import profile', filters: ['photo', 'video']},
     pinterest: {name: 'Pinterest', heading: 'Pins from public boards', intro: 'Browse images and videos from public boards available to the connected Pinterest API.', label: 'Public board ID', placeholder: 'Board ID', hint: 'Enter a board ID approved in the Pinterest connection settings.', action: 'Import board', filters: ['photo', 'video']},
     youtube: {name: 'YouTube', heading: 'Explore channel uploads', intro: 'Find a channel and browse its public uploads. Select a video to watch on YouTube.', label: 'YouTube channel', placeholder: 'Channel name, @handle, or link', hint: 'Use the @handle or channel ID if several channels have the same name.', action: 'Find uploads', filters: []},
 };
 const filterLabels = {photo: 'Photos', video: 'Videos', reel: 'Reels', story: 'Stories'};
-const state = {user: null, platform: 'instagram', instagram: null, imports: new Map(), rows: [], selected: new Map(), qualities: new Map(), id: null, cursor: null, importsCursor: null, version: 0, authMode: 'login', resetToken: null, catalog: {}, previewRow: null, loading: false};
+const state = {user: null, platform: 'instagram', instagram: null, imports: new Map(), guestImport: null, rows: [], selected: new Map(), qualities: new Map(), id: null, cursor: null, importsCursor: null, version: 0, authMode: 'login', resetToken: null, catalog: {}, previewRow: null, loading: false};
 const compactFmt = new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 1});
 const exactFmt = new Intl.NumberFormat('en');
 
@@ -94,10 +94,12 @@ function updateSource() {
     get('instagram-connect').disabled = !ownerReady;
     get('instagram-connect').hidden = Boolean(state.instagram);
     get('instagram-disconnect').hidden = !state.instagram;
-    get('instagram-connection-title').textContent = state.instagram ? '@' + state.instagram : 'Instagram professional account';
+    get('instagram-connection-title').textContent = state.instagram ? '@' + state.instagram : 'Private or full account history';
     get('instagram-connection-note').textContent = state.instagram
         ? 'Your full posts, reels, and active stories are available to import.'
-        : ownerReady ? 'Connect a professional account to import all your posts, reels, and stories.' : 'Professional account sign-in requires Meta app setup.';
+        : ownerReady
+            ? 'Public profiles work without signing in. Connect your Instagram professional account to import all your posts, reels, and active stories.'
+            : 'Public profiles work without signing in. To enable professional account connect (for full history, stories, or own/private media), set INSTAGRAM_APP_ID and INSTAGRAM_SECRET on the server.';
     get('workspace').dataset.platform = platform;
     get('platform-name').textContent = screen.name;
     get('platform-heading').textContent = screen.heading;
@@ -121,7 +123,7 @@ function renderCategoryTabs() {
         return;
     }
     bar.hidden = false;
-    const currentImport = state.imports.get(state.id);
+    const currentImport = state.user ? state.imports.get(state.id) : (state.platform === 'instagram' ? state.guestImport : null);
     const counts = currentImport?.counts ?? {};
     const active = get('filter').value;
     const tabs = [['', 'All']].concat(screen.filters.map(type => [type, filterLabels[type] ?? type]));
@@ -147,7 +149,7 @@ function renderCategoryTabs() {
 
 function renderProfile() {
     const card = get('profile-card');
-    const row = state.imports.get(state.id);
+    const row = state.user ? state.imports.get(state.id) : (state.platform === 'instagram' ? state.guestImport : null);
     const profile = row?.profile;
     if (!profile || !profile.username) {
         card.hidden = true;
@@ -307,7 +309,7 @@ function openPreview(row) {
     }
     const dl = get('preview-download');
     dl.hidden = !row.qualities.length;
-    dl.onclick = () => transfer(row.id, state.qualities.get(row.id) ?? row.qualities[0].id);
+    dl.onclick = () => transfer(row, state.qualities.get(row.id) ?? row.qualities[0].id);
     get('preview-dialog').showModal();
 }
 
@@ -403,7 +405,7 @@ function mediaCard(row) {
 
         const download = element('button', 'Download', 'ig-download');
         download.type = 'button';
-        download.addEventListener('click', () => transfer(row.id, select ? select.value : selectedQuality));
+        download.addEventListener('click', () => transfer(row, select ? select.value : selectedQuality));
         controls.append(download);
         body.append(controls);
     } else if (state.platform === 'youtube' && link) {
@@ -430,7 +432,7 @@ function mediaCard(row) {
     return card;
 }
 
-function transfer(id, quality) {
+function transfer(item, quality) {
     const frame = element('iframe');
     frame.hidden = true;
     frame.name = 'download-' + String(Math.random()).slice(2);
@@ -444,10 +446,12 @@ function transfer(id, quality) {
     });
     const form = element('form');
     form.method = 'post';
-    form.action = '/api/v1/media/' + id + '/download';
     form.target = frame.name;
     form.hidden = true;
-    for (const [name, value] of Object.entries({quality, _token: csrf.content})) {
+    const isGuest = !state.user && typeof item === 'object' && Boolean(item.download_url);
+    form.action = isGuest ? '/api/v1/public/instagram/download' : '/api/v1/media/' + (typeof item === 'object' ? item.id : item) + '/download';
+    const fields = isGuest ? {url: item.download_url, _token: csrf.content} : {quality, _token: csrf.content};
+    for (const [name, value] of Object.entries(fields)) {
         const field = element('input');
         field.name = name;
         field.value = value;
@@ -462,8 +466,9 @@ function transfer(id, quality) {
 function renderMedia() {
     renderProfile();
     renderCategoryTabs();
-    const row = state.imports.get(state.id);
+    const row = state.user ? state.imports.get(state.id) : (state.platform === 'instagram' ? state.guestImport : null);
     const active = ['queued', 'running'].includes(row?.status);
+    get('instagram-actions').classList.toggle('attention', Boolean(row?.requires_connection));
     if (state.loading || (active && state.rows.length === 0)) {
         get('gallery').replaceChildren(...Array.from({length: 6}, skeletonCard));
         get('empty').hidden = true;
@@ -472,9 +477,11 @@ function renderMedia() {
         get('empty').hidden = state.rows.length > 0;
     }
     get('load-more').hidden = !state.cursor;
-    show('library-summary', !state.user ? 'Sign in and choose a source to start.' : row
-        ? (active ? 'Fetching media from ' + (row.label || row.source) + '…' : row.status === 'failed' ? 'Import failed' : (row.label || row.source))
-        : 'Add a source above to start building your library.');
+    show('library-summary', !state.user
+        ? (row ? (row.label || row.source) + ' · public preview (no sign-in needed)' : state.platform === 'instagram' ? 'Enter a public Instagram username or link above — no password needed.' : 'Sign in and choose a source to start.')
+        : row
+            ? (active ? 'Fetching media from ' + (row.label || row.source) + '…' : row.status === 'failed' ? 'Import failed' : (row.label || row.source))
+            : 'Add a source above to start building your library.');
     show('scope-banner', row?.message ?? '');
     renderButtons();
 }
@@ -487,6 +494,15 @@ function cursorQuery(cursor, type) {
 }
 
 async function loadRows(append = false) {
+    if (!state.user && state.platform === 'instagram' && state.guestImport) {
+        const filterType = get('filter').value;
+        state.rows = filterType
+            ? state.guestImport.items.filter(item => item.type === filterType)
+            : state.guestImport.items.slice();
+        state.cursor = null;
+        renderMedia();
+        return;
+    }
     if (!state.id) return;
     const version = ++state.version;
     if (!append) {
@@ -577,7 +593,7 @@ for (const tab of document.querySelectorAll('.platform-tab')) {
         document.querySelector('.platform-tab[aria-current]').removeAttribute('aria-current');
         tab.setAttribute('aria-current', 'page');
         state.version++;
-        Object.assign(state, {platform: tab.dataset.platform, id: null, rows: [], cursor: null, importsCursor: null, loading: false});
+        Object.assign(state, {platform: tab.dataset.platform, guestImport: null, id: null, rows: [], cursor: null, importsCursor: null, loading: false});
         state.imports.clear();
         get('source').value = '';
         get('filter').value = '';
@@ -633,6 +649,7 @@ get('account-form').onsubmit = async event => {
             {email: get('email').value, password: get('password').value});
         csrf.content = result.csrf_token;
         state.user = result.user;
+        state.guestImport = null;
         state.authMode = 'login';
         get('account-form').reset();
         show('account-message', '');
@@ -653,7 +670,7 @@ get('logout').onclick = async () => {
         state.imports.clear();
         state.selected.clear();
         state.qualities.clear();
-        Object.assign(state, {rows: [], id: null, cursor: null, importsCursor: null, loading: false});
+        Object.assign(state, {guestImport: null, rows: [], id: null, cursor: null, importsCursor: null, loading: false});
         get('export-status').hidden = true;
         get('account-dialog').close();
         updateAccount();
@@ -664,12 +681,29 @@ get('logout').onclick = async () => {
 };
 get('source-form').onsubmit = async event => {
     event.preventDefault();
-    if (!state.user) { get('account').click(); return; }
+    const workspace = state.platform;
+    const platform = workspace === 'instagram' ? get('instagram-mode').value : workspace;
+    if (!state.user && platform !== 'instagram') {
+        get('account').click();
+        return;
+    }
     const submit = event.submitter;
     submit.disabled = true;
     try {
-        const workspace = state.platform;
-        const platform = workspace === 'instagram' ? get('instagram-mode').value : workspace;
+        if (!state.user && platform === 'instagram') {
+            state.loading = true;
+            state.rows = [];
+            state.cursor = null;
+            get('filter').value = '';
+            show('source-result', '');
+            renderMedia();
+            const result = await request('public/instagram/lookup', 'POST', {source: get('source').value});
+            if (state.platform !== workspace) return;
+            state.guestImport = result;
+            state.loading = false;
+            await loadRows();
+            return;
+        }
         const source = platform === 'instagram_pro' ? get('instagram-edge').value : get('source').value;
         const row = await request('imports', 'POST', {platform, source});
         if (state.platform !== workspace) return;
@@ -682,7 +716,11 @@ get('source-form').onsubmit = async event => {
         show('source-result', '');
         renderImports();
         await loadRows();
-    } catch (error) { show('source-result', error.message); }
+    } catch (error) {
+        state.loading = false;
+        show('source-result', error.message);
+        renderMedia();
+    }
     finally { submit.disabled = state.catalog[state.platform]?.available === false; }
 };
 get('imports').onchange = () => {

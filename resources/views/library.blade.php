@@ -37,7 +37,7 @@
                     <button type="button" class="hero-pill" data-mode="instagram_pro" id="instagram-pro-pill">Connected Account</button>
                 </div>
                 <h1 id="platform-heading">Instagram Media Library</h1>
-                <p id="platform-description">Browse public photos, videos, and reels — or connect your professional account for full history and stories.</p>
+                <p id="platform-description">Browse and download public profiles, posts, and reels — no sign-in or password required. Connect your Instagram professional account for full history, active stories, or private/own media.</p>
 
                 <form id="source-form" class="pill-search">
                     <label id="instagram-mode-group" class="sr-only" for="instagram-mode">Instagram source</label>
@@ -60,7 +60,7 @@
                     <button id="fetch-media" class="pill-submit" type="submit">Import media</button>
                 </form>
 
-                <p id="source-hint" class="hero-hint">Enter a public username or a direct post, reel, or story link.</p>
+                <p id="source-hint" class="hero-hint">Public profiles and links work with no password. Connecting Instagram is only required for full history, stories, or private/own accounts.</p>
                 <p id="source-result" class="hero-status" role="status" hidden></p>
             </div>
         </section>
@@ -68,8 +68,8 @@
         <div class="content">
             <div id="instagram-actions" class="connection-card">
                 <div>
-                    <strong id="instagram-connection-title">Instagram professional account</strong>
-                    <p id="instagram-connection-note">Connect your professional account to import all your posts, reels, and active stories.</p>
+                    <strong id="instagram-connection-title">Private or full account history</strong>
+                    <p id="instagram-connection-note">Public profiles work without signing in. Connect your Instagram professional account to import all your posts, reels, and active stories.</p>
                 </div>
                 <button type="button" class="button subtle" id="instagram-connect" disabled>Connect Instagram</button>
                 <button type="button" class="button subtle" id="instagram-disconnect" hidden>Disconnect</button>
@@ -79,7 +79,7 @@
                 <header class="library-head">
                     <div>
                         <h2 id="library-title">Search result</h2>
-                        <p id="library-summary">Sign in and choose a source to start.</p>
+                        <p id="library-summary">Enter a public Instagram username or link above — no password needed.</p>
                     </div>
                     <div class="library-head-actions">
                         <label class="compact-select"><span>Import</span><select id="imports"><option value="">No imports yet</option></select></label>

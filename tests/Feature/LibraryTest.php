@@ -226,6 +226,64 @@ class LibraryTest extends TestCase
             ->assertJsonPath('data.1.qualities.0.label', 'Original');
     }
 
+    public function test_guest_public_instagram_lookup_and_download_work_without_sign_in(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'scontent.cdninstagram.com/*' => fn () => Http::response('ig-photo', 200, ['Content-Type' => 'image/jpeg']),
+        ]);
+
+        $this->app->instance(\App\Media\Instagram::class, new class extends \App\Media\Instagram
+        {
+            public function page(string $source): \App\Media\ImportPage
+            {
+                if ($source === 'private_acct') {
+                    return new \App\Media\ImportPage('@private_acct', [], null, 'Instagram exposed no downloadable media for this source. Try a public post link.');
+                }
+
+                return new \App\Media\ImportPage(
+                    '@creator',
+                    [[
+                        'remote_id' => 'abc123',
+                        'type' => 'photo',
+                        'title' => 'Public shot',
+                        'permalink' => 'https://www.instagram.com/p/abc123/',
+                        'thumbnail' => 'https://scontent.cdninstagram.com/v/thumb.jpg',
+                        'published_at' => '2026-12-01T00:00:00+00:00',
+                        'likes_count' => 42,
+                        'comments_count' => 3,
+                        'variants' => [['label' => 'Original', 'url' => 'https://scontent.cdninstagram.com/v/full.jpg']],
+                    ]],
+                    null,
+                    'Recent public items only.',
+                    ['username' => 'creator', 'posts_count' => 10, 'followers_count' => 500],
+                );
+            }
+        });
+
+        // Public lookup works without login or password.
+        $this->postJson('/api/v1/public/instagram/lookup', ['source' => '@creator'])
+            ->assertOk()
+            ->assertJsonPath('requires_connection', false)
+            ->assertJsonPath('profile.username', 'creator')
+            ->assertJsonPath('counts.all', 1)
+            ->assertJsonPath('counts.photo', 1)
+            ->assertJsonPath('items.0.download_url', 'https://scontent.cdninstagram.com/v/full.jpg');
+
+        // Private/restricted profile flags requires_connection.
+        $this->postJson('/api/v1/public/instagram/lookup', ['source' => 'private_acct'])
+            ->assertOk()
+            ->assertJsonPath('requires_connection', true)
+            ->assertJsonCount(0, 'items');
+
+        // Guest download allows Instagram CDN and blocks non-CDN URLs.
+        $this->postJson('/api/v1/public/instagram/download', ['url' => 'https://scontent.cdninstagram.com/v/full.jpg'])
+            ->assertOk()
+            ->assertStreamedContent('ig-photo');
+        $this->postJson('/api/v1/public/instagram/download', ['url' => 'https://elsewhere.test/secret.jpg'])
+            ->assertNotFound();
+    }
+
     public function test_connected_instagram_stores_an_encrypted_token_and_preserves_imports_on_disconnect(): void
     {
         config(['app.url' => 'https://framekeep.example.test', 'framekeep.instagram.app_id' => 'test-id',

@@ -5,6 +5,8 @@ The website and future mobile apps use `/api/v1`. Use HTTPS in hosted environmen
 | Method and path | Request and result |
 | --- | --- |
 | `GET /catalog` | Annual plan price in cents, configured media providers, and available test gateways in `test_gateways` |
+| `POST /public/instagram/lookup` | `{source}` browses public Instagram profile/post/reel/story data without sign-in or password (rate-limited, cached 5m) |
+| `POST /public/instagram/download` | `{url}` streams a verified public Instagram CDN image/video without sign-in (rate-limited) |
 | `POST /tokens/register` or `POST /tokens` | `{email,password,device}` returns `token`, `token_type`, `expires_at`, and `user` |
 | `POST /password/forgot` | `{email}` sends a password reset link if the account exists and returns a generic `200` message |
 | `POST /password/reset` | `{email,token,password,password_confirmation}` updates the password, revokes existing tokens/sessions, and invalidates the token |

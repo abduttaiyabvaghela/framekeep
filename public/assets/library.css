@@ -39,6 +39,7 @@
 .content { max-width: 1060px; margin: 0 auto; padding: 26px clamp(16px, 3vw, 32px) 60px; }
 
 .connection-card { display: flex; align-items: center; justify-content: space-between; gap: .75rem; background: #fff; border: 1px solid var(--line); padding: .85rem 1.05rem; margin-bottom: 22px; border-radius: 12px; box-shadow: 0 2px 8px rgba(35, 27, 56, .04); }
+.connection-card.attention { background: #fff7ed; border-color: #fdba74; }
 .connection-card strong { font-size: .92rem; }
 .connection-card p { margin: .18rem 0 0; color: var(--muted); font-size: .83rem; }
 

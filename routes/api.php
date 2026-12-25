@@ -7,10 +7,13 @@ use App\Http\Controllers\DownloadController;
 use App\Http\Controllers\ExportController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\InstagramConnectionController;
+use App\Http\Controllers\PublicInstagramController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
     Route::get('catalog', [BillingController::class, 'catalog'])->middleware('throttle:api')->name('catalog');
+    Route::post('public/instagram/lookup', [PublicInstagramController::class, 'lookup'])->middleware('throttle:public-instagram');
+    Route::post('public/instagram/download', [PublicInstagramController::class, 'download'])->middleware('throttle:public-transfers');
     Route::post('webhooks/github', [DeployWebhookController::class, 'receive'])->middleware('throttle:api');
     Route::post('webhooks/payments/{provider}', [BillingController::class, 'webhook'])->whereIn('provider', ['stripe', 'razorpay']);
     Route::post('tokens', [AccountController::class, 'token'])->middleware('throttle:account');

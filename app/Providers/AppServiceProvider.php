@@ -16,6 +16,8 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('account:'.hash('sha256', strtolower((string) $request->input('email'))).'|'.$request->ip()),
         ]);
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->id ?: $request->ip()));
+        RateLimiter::for('public-instagram', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
+        RateLimiter::for('public-transfers', fn (Request $request) => Limit::perMinute(20)->by($request->ip()));
         RateLimiter::for('imports', fn (Request $request) => Limit::perMinute(12)->by($request->user()->id));
         RateLimiter::for('transfers', fn (Request $request) => Limit::perMinute(30)->by($request->user()->id));
         RateLimiter::for('checkout', fn (Request $request) => Limit::perMinute(4)->by($request->user()->id));

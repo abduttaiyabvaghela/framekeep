@@ -15,7 +15,14 @@ class Download
     {
         $platform = Platform::from($item->mediaImport->platform);
         $variant = $item->variants[$quality] ?? null;
-        $url = $platform->mediaUrl($variant['url'] ?? null);
+        abort_unless($platform !== Platform::YouTube, 404, 'This quality is unavailable.');
+
+        return $this->openUrl($platform, $variant['url'] ?? null, 'framekeep-'.$item->id.'-'.$quality);
+    }
+
+    public function openUrl(Platform $platform, mixed $rawUrl, string $filenameBase): array
+    {
+        $url = $platform->mediaUrl($rawUrl);
         abort_unless($url && $platform !== Platform::YouTube, 404, 'This quality is unavailable.');
         try {
             $response = Http::withoutRedirecting()->withOptions(['stream' => true, 'read_timeout' => 15])
@@ -35,7 +42,7 @@ class Download
             abort(502, 'This file could not be downloaded from the source. Try refreshing the import.');
         }
 
-        return [$body, $type, 'framekeep-'.$item->id.'-'.$quality.'.'.$extensions[$type], $length];
+        return [$body, $type, $filenameBase.'.'.$extensions[$type], $length];
     }
 
     public function copy(StreamInterface $stream, callable $write, int $max): int
