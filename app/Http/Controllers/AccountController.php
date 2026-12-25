@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\ResetPasswordMail;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 
@@ -54,6 +58,68 @@ class AccountController
         $token->delete();
 
         return response()->json(['revoked' => true]);
+    }
+
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate(['email' => ['required', 'string', 'email:rfc', 'max:254']]);
+        $email = mb_strtolower(trim($data['email']));
+        $user = User::where('email', $email)->first();
+
+        if ($user) {
+            $broker = Password::broker();
+            if (! $broker->getRepository()->recentlyCreatedToken($user)) {
+                $token = $broker->createToken($user);
+                $url = rtrim(config('app.url'), '/').'/?'.http_build_query([
+                    'reset_token' => $token,
+                    'email' => $user->email,
+                ], encoding_type: PHP_QUERY_RFC3986);
+                Mail::to($user->email)->send(new ResetPasswordMail($url, (int) config('auth.passwords.users.expire', 60)));
+            }
+        }
+
+        return response()->json([
+            'message' => 'If an account exists for that email, a password reset link has been sent.',
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'string', 'email:rfc', 'max:254'],
+            'token' => ['required', 'string', 'min:1', 'max:255'],
+            'password' => ['required', 'string', 'min:10', 'max:72', 'confirmed'],
+        ]);
+        if (strlen($data['password']) > 72) {
+            throw ValidationException::withMessages(['password' => 'The password must be at most 72 bytes.']);
+        }
+        $email = mb_strtolower(trim($data['email']));
+
+        $status = Password::broker()->reset(
+            ['email' => $email, 'token' => $data['token'], 'password' => $data['password']],
+            function (User $user, string $password): void {
+                $user->password = Hash::make($password);
+                $user->save();
+                $user->tokens()->delete();
+                DB::table('sessions')->where('user_id', $user->id)->delete();
+            },
+        );
+
+        if ($status !== Password::PASSWORD_RESET) {
+            throw ValidationException::withMessages([
+                'token' => 'This password reset link is invalid or has expired.',
+            ]);
+        }
+
+        $payload = ['message' => 'Your password has been updated. Sign in with your new password.'];
+        if ($request->hasSession()) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            $payload['csrf_token'] = $request->session()->token();
+        }
+
+        return response()->json($payload)->header('Cache-Control', 'no-store');
     }
 
     private function credentials(Request $request, bool $register): User

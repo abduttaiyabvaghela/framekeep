@@ -15,6 +15,8 @@ Route::prefix('v1')->group(function (): void {
     Route::post('webhooks/payments/{provider}', [BillingController::class, 'webhook'])->whereIn('provider', ['stripe', 'razorpay']);
     Route::post('tokens', [AccountController::class, 'token'])->middleware('throttle:account');
     Route::post('tokens/register', [AccountController::class, 'registerToken'])->middleware('throttle:account');
+    Route::post('password/forgot', [AccountController::class, 'forgotPassword'])->middleware('throttle:account');
+    Route::post('password/reset', [AccountController::class, 'resetPassword'])->middleware('throttle:account');
 
     Route::middleware(['auth:sanctum', 'throttle:api'])->group(function (): void {
         Route::get('me', [AccountController::class, 'me']);

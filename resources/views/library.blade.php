@@ -85,8 +85,10 @@
         <button type="button" class="icon-button" data-close aria-label="Close">×</button></div>
     <form id="account-form" class="account-form">
         <label for="email">Email</label><input id="email" type="email" autocomplete="email" required maxlength="254">
-        <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required maxlength="72">
-        <div class="dialog-actions"><button type="button" class="button subtle" id="change-auth-mode">Create account</button>
+        <div id="password-group"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required maxlength="72"></div>
+        <div id="password-confirm-group" hidden><label for="password-confirmation">Confirm new password</label><input id="password-confirmation" type="password" autocomplete="new-password" maxlength="72"></div>
+        <div class="dialog-actions"><button type="button" class="button plain" id="forgot-password">Forgot password?</button>
+            <button type="button" class="button subtle" id="change-auth-mode">Create account</button>
             <button type="submit" class="button primary" id="submit-account">Sign in</button></div>
     </form>
     <div id="account-actions" class="dialog-actions" hidden><button id="logout" type="button" class="button subtle">Sign out</button></div>

@@ -7,7 +7,7 @@ const platforms = {
     pinterest: {name: 'Pinterest', heading: 'Pins from public boards', intro: 'Browse images and videos from public boards available to the connected Pinterest API.', label: 'Public board ID', placeholder: 'Board ID', hint: 'Enter a board ID approved in the Pinterest connection settings.', action: 'Import board', filters: ['photo', 'video']},
     youtube: {name: 'YouTube', heading: 'Explore channel uploads', intro: 'Find a channel and browse its public uploads. Select a video to watch on YouTube.', label: 'YouTube channel', placeholder: 'Channel name, @handle, or link', hint: 'Use the @handle or channel ID if several channels have the same name.', action: 'Find uploads', filters: []},
 };
-const state = {user: null, platform: 'instagram', instagram: null, imports: new Map(), rows: [], selected: new Map(), qualities: new Map(), id: null, cursor: null, importsCursor: null, version: 0, registration: false, catalog: {}};
+const state = {user: null, platform: 'instagram', instagram: null, imports: new Map(), rows: [], selected: new Map(), qualities: new Map(), id: null, cursor: null, importsCursor: null, version: 0, authMode: 'login', resetToken: null, catalog: {}};
 
 async function request(path, method = 'GET', body) {
     const response = await fetch('/api/v1/' + path, {
@@ -86,15 +86,36 @@ async function updateInstagram() {
 }
 
 function updateAccount() {
+    const mode = state.authMode;
+    const isLogin = mode === 'login';
+    const isRegister = mode === 'register';
+    const isForgot = mode === 'forgot';
+    const isReset = mode === 'reset';
     get('account').textContent = !state.user ? 'Sign in' : state.user.admin ? 'Admin' : state.user.pro ? 'Pro account' : 'Account';
-    get('account-form').hidden = Boolean(state.user);
-    get('account-actions').hidden = !state.user;
-    get('account-title').textContent = state.user ? 'Framekeep account' : state.registration ? 'Create your account' : 'Sign in to Framekeep';
-    show('account-description', state.user?.email ?? '');
-    get('change-auth-mode').textContent = state.registration ? 'Sign in instead' : 'Create account';
-    get('submit-account').textContent = state.registration ? 'Create account' : 'Sign in';
-    get('password').autocomplete = state.registration ? 'new-password' : 'current-password';
-    get('password').minLength = state.registration ? 10 : 1;
+    get('account-form').hidden = Boolean(state.user) && !isReset;
+    get('account-actions').hidden = !state.user || isReset;
+    get('account-title').textContent = state.user && !isReset
+        ? 'Framekeep account'
+        : isRegister ? 'Create your account'
+        : isForgot ? 'Forgot your password?'
+        : isReset ? 'Set a new password'
+        : 'Sign in to Framekeep';
+    show('account-description', state.user && !isReset
+        ? state.user.email
+        : isForgot ? 'Enter your email and we will send a password reset link.'
+        : isReset ? 'Choose a new password of at least 10 characters.'
+        : '');
+    get('email').readOnly = isReset;
+    get('password-group').hidden = isForgot;
+    get('password').required = !isForgot;
+    get('password').autocomplete = isLogin ? 'current-password' : 'new-password';
+    get('password').minLength = isRegister || isReset ? 10 : 1;
+    get('password-confirm-group').hidden = !isReset;
+    get('password-confirmation').required = isReset;
+    get('password-confirmation').minLength = isReset ? 10 : 0;
+    get('forgot-password').hidden = !isLogin;
+    get('change-auth-mode').textContent = isLogin ? 'Create account' : 'Sign in instead';
+    get('submit-account').textContent = isRegister ? 'Create account' : isForgot ? 'Send reset link' : isReset ? 'Reset password' : 'Sign in';
 }
 
 function renderImports() {
@@ -320,15 +341,49 @@ for (const tab of document.querySelectorAll('.platform-tab')) {
 get('account').addEventListener('click', () => { updateAccount(); get('account-dialog').showModal(); });
 get('plans').addEventListener('click', () => get('plans-dialog').showModal());
 for (const close of document.querySelectorAll('[data-close]')) close.onclick = () => close.closest('dialog').close();
-get('change-auth-mode').onclick = () => { state.registration = !state.registration; updateAccount(); show('account-message', ''); };
+get('change-auth-mode').onclick = () => {
+    state.authMode = state.authMode === 'login' ? 'register' : 'login';
+    state.resetToken = null;
+    updateAccount();
+    show('account-message', '');
+};
+get('forgot-password').onclick = () => {
+    state.authMode = 'forgot';
+    updateAccount();
+    show('account-message', '');
+};
 get('account-form').onsubmit = async event => {
     event.preventDefault();
     get('submit-account').disabled = true;
     try {
-        const result = await request('session/' + (state.registration ? 'register' : 'login'), 'POST',
+        if (state.authMode === 'forgot') {
+            const result = await request('password/forgot', 'POST', {email: get('email').value});
+            show('account-message', result.message);
+            return;
+        }
+        if (state.authMode === 'reset') {
+            const email = get('email').value;
+            const result = await request('password/reset', 'POST', {
+                email,
+                token: state.resetToken ?? '',
+                password: get('password').value,
+                password_confirmation: get('password-confirmation').value,
+            });
+            if (result.csrf_token) csrf.content = result.csrf_token;
+            state.user = null;
+            state.resetToken = null;
+            state.authMode = 'login';
+            get('account-form').reset();
+            get('email').value = email;
+            updateAccount();
+            show('account-message', result.message);
+            return;
+        }
+        const result = await request('session/' + (state.authMode === 'register' ? 'register' : 'login'), 'POST',
             {email: get('email').value, password: get('password').value});
         csrf.content = result.csrf_token;
         state.user = result.user;
+        state.authMode = 'login';
         get('account-form').reset();
         show('account-message', '');
         updateAccount();
@@ -440,6 +495,19 @@ request('catalog').then(data => {
 }).catch(report);
 if (pageQuery.get('payment') === 'awaiting') show('notice', 'Test checkout returned. Pro access updates after the gateway confirms payment.');
 if (pageQuery.get('payment') === 'cancelled') show('notice', 'Test checkout was canceled.');
+const resetToken = pageQuery.get('reset_token');
+const resetEmail = pageQuery.get('email');
+if (resetToken && resetEmail) {
+    state.authMode = 'reset';
+    state.resetToken = resetToken;
+    get('email').value = resetEmail;
+    const cleanUrl = new URL(location.href);
+    cleanUrl.searchParams.delete('reset_token');
+    cleanUrl.searchParams.delete('email');
+    history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    updateAccount();
+    get('account-dialog').showModal();
+}
 request('me').then(async user => {
     state.user = user;
     updateAccount();
