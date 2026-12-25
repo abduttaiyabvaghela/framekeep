@@ -2,12 +2,44 @@ const get = id => document.getElementById(id);
 const csrf = document.querySelector('meta[name="csrf-token"]');
 const pageQuery = new URLSearchParams(location.search);
 const platforms = {
-    instagram: {name: 'Instagram', heading: 'Your Instagram library', intro: 'Browse public media or import posts, reels, and active stories from your own professional account.', label: 'Username or link', placeholder: '@username or Instagram link', hint: 'Use a public username or a direct post, reel, or story link.', action: 'Import media', filters: ['photo', 'video', 'reel', 'story']},
+    instagram: {name: 'Instagram', heading: 'Instagram Media Library', intro: 'Browse public photos, videos, and reels — or connect your professional account for full history and stories.', label: 'Username or link', placeholder: '@username or Instagram link', hint: 'Enter a public username or a direct post, reel, or story link.', action: 'Import media', filters: ['photo', 'video', 'reel', 'story']},
     x: {name: 'X', heading: 'Media from X profiles', intro: 'Browse public photos and videos. Choose from the available video qualities when downloading.', label: 'Public username or link', placeholder: '@username or profile link', hint: 'Enter the username or link of a public X profile.', action: 'Import profile', filters: ['photo', 'video']},
     pinterest: {name: 'Pinterest', heading: 'Pins from public boards', intro: 'Browse images and videos from public boards available to the connected Pinterest API.', label: 'Public board ID', placeholder: 'Board ID', hint: 'Enter a board ID approved in the Pinterest connection settings.', action: 'Import board', filters: ['photo', 'video']},
     youtube: {name: 'YouTube', heading: 'Explore channel uploads', intro: 'Find a channel and browse its public uploads. Select a video to watch on YouTube.', label: 'YouTube channel', placeholder: 'Channel name, @handle, or link', hint: 'Use the @handle or channel ID if several channels have the same name.', action: 'Find uploads', filters: []},
 };
-const state = {user: null, platform: 'instagram', instagram: null, imports: new Map(), rows: [], selected: new Map(), qualities: new Map(), id: null, cursor: null, importsCursor: null, version: 0, authMode: 'login', resetToken: null, catalog: {}};
+const filterLabels = {photo: 'Photos', video: 'Videos', reel: 'Reels', story: 'Stories'};
+const state = {user: null, platform: 'instagram', instagram: null, imports: new Map(), rows: [], selected: new Map(), qualities: new Map(), id: null, cursor: null, importsCursor: null, version: 0, authMode: 'login', resetToken: null, catalog: {}, previewRow: null, loading: false};
+const compactFmt = new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 1});
+const exactFmt = new Intl.NumberFormat('en');
+
+function compactCount(value) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) return null;
+    const num = Number(value);
+    return num >= 10000 ? compactFmt.format(num) : exactFmt.format(num);
+}
+
+function relativeTime(iso) {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const diffSec = Math.round((Date.now() - date.getTime()) / 1000);
+    if (diffSec < 60) return 'just now';
+    const units = [
+        ['year', 31536000],
+        ['month', 2592000],
+        ['week', 604800],
+        ['day', 86400],
+        ['hour', 3600],
+        ['minute', 60],
+    ];
+    for (const [label, seconds] of units) {
+        if (diffSec >= seconds) {
+            const count = Math.floor(diffSec / seconds);
+            return count + ' ' + label + (count === 1 ? '' : 's') + ' ago';
+        }
+    }
+    return '';
+}
 
 async function request(path, method = 'GET', body) {
     const response = await fetch('/api/v1/' + path, {
@@ -35,42 +67,138 @@ function element(tag, text, className) {
     return node;
 }
 
+function syncClearButton() {
+    get('clear-source').hidden = !get('source').value || get('source-group').hidden;
+}
+
 function updateSource() {
     const platform = state.platform;
     const screen = platforms[platform];
     const instagram = platform === 'instagram';
-    const connected = instagram && get('instagram-mode').value === 'instagram_pro' && Boolean(state.instagram);
     const ownerReady = state.catalog.instagram_pro?.available === true;
+    const connected = instagram && get('instagram-mode').value === 'instagram_pro' && Boolean(state.instagram);
     const available = state.catalog[platform]?.available;
     const input = get('source');
     input.placeholder = screen.placeholder;
     input.required = !connected;
-    input.closest('label').hidden = connected;
+    get('source-group').hidden = connected;
     get('instagram-edge-group').hidden = !connected;
-    get('instagram-mode-group').hidden = !instagram;
+    get('instagram-mode-pills').hidden = !instagram;
     get('instagram-pro-option').disabled = !state.instagram || !ownerReady;
+    get('instagram-pro-pill').disabled = !state.instagram || !ownerReady;
     if (!connected) get('instagram-mode').value = 'instagram';
+    for (const pill of document.querySelectorAll('.hero-pill')) {
+        pill.classList.toggle('active', pill.dataset.mode === get('instagram-mode').value);
+    }
     get('instagram-actions').hidden = !instagram;
     get('instagram-connect').disabled = !ownerReady;
     get('instagram-connect').hidden = Boolean(state.instagram);
     get('instagram-disconnect').hidden = !state.instagram;
-    get('instagram-connection-title').textContent = state.instagram ? '@' + state.instagram : 'Instagram account';
+    get('instagram-connection-title').textContent = state.instagram ? '@' + state.instagram : 'Instagram professional account';
     get('instagram-connection-note').textContent = state.instagram
-        ? 'Your posts, reels, and active stories are available to import.'
-        : ownerReady ? 'Connect a professional account to import your own media.' : 'Professional account sign-in requires Meta app setup.';
+        ? 'Your full posts, reels, and active stories are available to import.'
+        : ownerReady ? 'Connect a professional account to import all your posts, reels, and stories.' : 'Professional account sign-in requires Meta app setup.';
     get('workspace').dataset.platform = platform;
     get('platform-name').textContent = screen.name;
     get('platform-heading').textContent = screen.heading;
     get('platform-description').textContent = screen.intro;
-    get('source-title').textContent = 'Import from ' + screen.name;
     get('source-label').textContent = screen.label;
-    get('library-title').textContent = screen.name + ' library';
-    get('source-hint').textContent = connected ? 'Choose which of your Instagram media to import.' : screen.hint;
+    get('source-hint').textContent = connected ? 'Choose which media from your connected Instagram account to import.' : screen.hint;
     get('fetch-media').textContent = screen.action;
     get('fetch-media').disabled = available === false;
     show('provider-status', available === false ? 'API setup required' : available ? (instagram ? 'Public sources available' : 'API ready') : '');
-    get('filter').closest('label').hidden = screen.filters.length === 0;
-    for (const option of get('filter').options) option.hidden = Boolean(option.value) && !screen.filters.includes(option.value);
+    syncClearButton();
+    renderCategoryTabs();
+}
+
+function renderCategoryTabs() {
+    const screen = platforms[state.platform];
+    const bar = get('filter-bar');
+    const container = get('category-tabs');
+    if (screen.filters.length === 0) {
+        bar.hidden = true;
+        container.replaceChildren();
+        return;
+    }
+    bar.hidden = false;
+    const currentImport = state.imports.get(state.id);
+    const counts = currentImport?.counts ?? {};
+    const active = get('filter').value;
+    const tabs = [['', 'All']].concat(screen.filters.map(type => [type, filterLabels[type] ?? type]));
+    container.replaceChildren(...tabs.map(([value, label]) => {
+        const button = element('button', '', 'category-tab');
+        button.type = 'button';
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(active === value));
+        button.append(document.createTextNode(label));
+        const total = value === '' ? counts.all : counts[value];
+        if (typeof total === 'number' && (value === '' || total > 0 || active === value)) {
+            button.append(element('span', compactCount(total), 'tab-count'));
+        }
+        button.addEventListener('click', () => {
+            if (get('filter').value === value) return;
+            get('filter').value = value;
+            renderCategoryTabs();
+            loadRows().catch(report);
+        });
+        return button;
+    }));
+}
+
+function renderProfile() {
+    const card = get('profile-card');
+    const row = state.imports.get(state.id);
+    const profile = row?.profile;
+    if (!profile || !profile.username) {
+        card.hidden = true;
+        return;
+    }
+    card.hidden = false;
+    const url = safeLink(profile.url || ('https://www.instagram.com/' + profile.username + '/'));
+    const handle = get('profile-handle');
+    handle.textContent = '@' + profile.username;
+    if (url) {
+        handle.href = url;
+        get('profile-external').href = url;
+        get('profile-external').hidden = false;
+    } else {
+        handle.removeAttribute('href');
+        get('profile-external').hidden = true;
+    }
+    get('profile-verified').hidden = !profile.is_verified;
+
+    const avatar = get('profile-avatar');
+    const fallback = get('profile-avatar-fallback');
+    const avatarUrl = safeLink(profile.avatar);
+    if (avatarUrl) {
+        avatar.src = avatarUrl;
+        avatar.hidden = false;
+        fallback.hidden = true;
+        avatar.onerror = () => {
+            avatar.hidden = true;
+            fallback.hidden = false;
+        };
+    } else {
+        avatar.hidden = true;
+        fallback.textContent = profile.username[0]?.toUpperCase() ?? '@';
+        fallback.hidden = false;
+    }
+
+    const stats = get('profile-stats');
+    const entries = [
+        [profile.posts_count, 'posts'],
+        [profile.followers_count, 'followers'],
+        [profile.following_count, 'following'],
+    ].filter(([val]) => typeof val === 'number');
+    stats.hidden = entries.length === 0;
+    stats.replaceChildren(...entries.map(([val, label]) => {
+        const li = element('li');
+        li.append(element('strong', compactCount(val)), element('span', label));
+        return li;
+    }));
+
+    show('profile-name', profile.full_name ?? '');
+    show('profile-bio', profile.bio ?? '');
 }
 
 async function updateInstagram() {
@@ -146,70 +274,159 @@ function safeLink(value) {
     return '';
 }
 
+function openPreview(row) {
+    state.previewRow = row;
+    get('preview-title').textContent = row.type.charAt(0).toUpperCase() + row.type.slice(1) + ' preview';
+    const metaParts = [];
+    if (typeof row.likes_count === 'number') metaParts.push('♥ ' + compactCount(row.likes_count));
+    if (typeof row.comments_count === 'number') metaParts.push('💬 ' + compactCount(row.comments_count));
+    const when = relativeTime(row.published_at);
+    if (when) metaParts.push(when);
+    get('preview-meta').textContent = metaParts.join('  ·  ');
+
+    const stage = get('preview-media');
+    const image = safeLink(row.thumbnail);
+    if (image) {
+        const img = document.createElement('img');
+        img.src = image;
+        img.referrerPolicy = 'no-referrer';
+        img.alt = row.title;
+        stage.replaceChildren(img);
+    } else {
+        stage.replaceChildren(element('p', 'Preview image unavailable.'));
+    }
+
+    get('preview-caption').textContent = row.title;
+    const original = get('preview-original');
+    const link = safeLink(row.permalink);
+    if (link) {
+        original.href = link;
+        original.hidden = false;
+    } else {
+        original.hidden = true;
+    }
+    const dl = get('preview-download');
+    dl.hidden = !row.qualities.length;
+    dl.onclick = () => transfer(row.id, state.qualities.get(row.id) ?? row.qualities[0].id);
+    get('preview-dialog').showModal();
+}
+
+function skeletonCard() {
+    const card = element('div', '', 'skeleton-card');
+    card.append(
+        element('div', '', 'skeleton-block skeleton-thumb'),
+        element('div', '', 'skeleton-block skeleton-line'),
+        element('div', '', 'skeleton-block skeleton-line short'),
+        element('div', '', 'skeleton-block skeleton-btn'),
+    );
+    return card;
+}
+
 function mediaCard(row) {
-    const card = element('article', '', 'card');
+    const card = element('article', '', 'media-card');
     const thumbnail = element('div', '', 'media-thumb');
     const image = safeLink(row.thumbnail);
     if (image) {
-        const img = element('img');
+        const img = document.createElement('img');
         img.src = image;
         img.loading = 'lazy';
         img.referrerPolicy = 'no-referrer';
         img.alt = '';
-        img.onerror = () => thumbnail.replaceChildren(element('span', row.type));
+        img.onerror = () => {
+            img.remove();
+            if (!thumbnail.querySelector('span.thumb-fallback')) {
+                thumbnail.prepend(element('span', row.type, 'thumb-fallback'));
+            }
+        };
         thumbnail.append(img);
     } else {
-        thumbnail.textContent = row.type;
+        thumbnail.append(element('span', row.type, 'thumb-fallback'));
     }
-    const title = element('a', row.title, 'title-link');
+
+    if (row.type !== 'photo') {
+        thumbnail.append(element('span', row.type, 'thumb-badge'));
+    }
+
+    const expand = element('button', '⤢', 'thumb-expand');
+    expand.type = 'button';
+    expand.setAttribute('aria-label', 'Preview ' + row.title);
+    expand.addEventListener('click', event => {
+        event.stopPropagation();
+        openPreview(row);
+    });
+    thumbnail.append(expand);
+    thumbnail.addEventListener('click', () => openPreview(row));
+
+    const body = element('div', '', 'card-body');
+    const title = element('a', row.title, 'caption-link');
     const link = safeLink(row.permalink);
     if (link) {
         title.href = link;
         title.target = '_blank';
         title.rel = 'noopener noreferrer';
     }
-    const info = element('div', '', 'card-info');
-    info.append(title, element('small', row.type));
-    card.append(thumbnail, info);
-    if (!row.qualities.length) {
-        if (state.platform === 'youtube' && link) {
-            const watch = element('a', 'Watch on YouTube', 'button subtle');
-            watch.href = link;
-            watch.target = '_blank';
-            watch.rel = 'noopener noreferrer';
-            const actions = element('div', '', 'media-actions');
-            actions.append(watch);
-            card.append(actions);
+    body.append(title);
+
+    if (row.qualities.length) {
+        const controls = element('div', '', 'media-actions');
+        const selectedQuality = state.qualities.get(row.id) ?? row.qualities[0].id;
+        let select = null;
+        if (row.qualities.length > 1) {
+            select = element('select', '', 'quality');
+            select.setAttribute('aria-label', 'Download quality for ' + row.title);
+            select.replaceChildren(...row.qualities.map(quality => new Option(
+                quality.label, quality.id, false, quality.id === selectedQuality,
+            )));
+            select.addEventListener('change', () => {
+                state.qualities.set(row.id, Number(select.value));
+                if (state.selected.has(row.id)) state.selected.set(row.id, Number(select.value));
+            });
+            controls.append(select);
         }
-        return card;
+
+        if (state.user?.full_access) {
+            const checkWrap = element('label', '', 'thumb-check');
+            const check = element('input');
+            check.type = 'checkbox';
+            check.checked = state.selected.has(row.id);
+            check.setAttribute('aria-label', 'Select ' + row.title);
+            checkWrap.addEventListener('click', event => event.stopPropagation());
+            check.addEventListener('change', () => {
+                const qualityId = select ? Number(select.value) : (state.qualities.get(row.id) ?? row.qualities[0].id);
+                if (check.checked) state.selected.set(row.id, qualityId);
+                else state.selected.delete(row.id);
+                renderButtons();
+            });
+            checkWrap.append(check);
+            thumbnail.append(checkWrap);
+        }
+
+        const download = element('button', 'Download', 'ig-download');
+        download.type = 'button';
+        download.addEventListener('click', () => transfer(row.id, select ? select.value : selectedQuality));
+        controls.append(download);
+        body.append(controls);
+    } else if (state.platform === 'youtube' && link) {
+        const watch = element('a', 'Watch on YouTube', 'button ig-download');
+        watch.href = link;
+        watch.target = '_blank';
+        watch.rel = 'noopener noreferrer';
+        const actions = element('div', '', 'media-actions');
+        actions.append(watch);
+        body.append(actions);
     }
 
-    const controls = element('div', '', 'media-actions');
-    const select = element('select', '', 'quality');
-    select.setAttribute('aria-label', 'Download quality for ' + row.title);
-    const selectedQuality = state.qualities.get(row.id) ?? row.qualities[0].id;
-    select.replaceChildren(...row.qualities.map(quality => new Option(
-        quality.label, quality.id, false, quality.id === selectedQuality,
-    )));
-    const check = element('input');
-    check.type = 'checkbox';
-    check.checked = state.selected.has(row.id);
-    check.setAttribute('aria-label', 'Select ' + row.title);
-    check.addEventListener('change', () => {
-        if (check.checked) state.selected.set(row.id, Number(select.value));
-        else state.selected.delete(row.id);
-        renderButtons();
-    });
-    select.addEventListener('change', () => {
-        state.qualities.set(row.id, Number(select.value));
-        if (check.checked) state.selected.set(row.id, Number(select.value));
-    });
-    const download = element('button', 'Download', 'button subtle');
-    download.type = 'button';
-    download.addEventListener('click', () => transfer(row.id, select.value));
-    if (state.user?.full_access) controls.append(check);
-    controls.append(select, download);
-    card.append(controls);
+    const statsLeft = element('div', '', 'card-stats-left');
+    if (typeof row.likes_count === 'number') statsLeft.append(element('span', '♥ ' + compactCount(row.likes_count)));
+    if (typeof row.comments_count === 'number') statsLeft.append(element('span', '💬 ' + compactCount(row.comments_count)));
+    const when = relativeTime(row.published_at);
+    if (statsLeft.childNodes.length || when) {
+        const statsRow = element('div', '', 'card-stats');
+        statsRow.append(statsLeft, element('span', when));
+        body.append(statsRow);
+    }
+
+    card.append(thumbnail, body);
     return card;
 }
 
@@ -243,14 +460,22 @@ function transfer(id, quality) {
 }
 
 function renderMedia() {
-    get('gallery').replaceChildren(...state.rows.map(mediaCard));
-    get('load-more').hidden = !state.cursor;
-    get('empty').hidden = state.rows.length > 0;
+    renderProfile();
+    renderCategoryTabs();
     const row = state.imports.get(state.id);
     const active = ['queued', 'running'].includes(row?.status);
+    if (state.loading || (active && state.rows.length === 0)) {
+        get('gallery').replaceChildren(...Array.from({length: 6}, skeletonCard));
+        get('empty').hidden = true;
+    } else {
+        get('gallery').replaceChildren(...state.rows.map(mediaCard));
+        get('empty').hidden = state.rows.length > 0;
+    }
+    get('load-more').hidden = !state.cursor;
     show('library-summary', !state.user ? 'Sign in and choose a source to start.' : row
-        ? [active ? 'Import in progress' : row.status === 'failed' ? 'Import failed' : 'Import finished', row.message].filter(Boolean).join('. ')
-        : 'Add a source to start building your library.');
+        ? (active ? 'Fetching media from ' + (row.label || row.source) + '…' : row.status === 'failed' ? 'Import failed' : (row.label || row.source))
+        : 'Add a source above to start building your library.');
+    show('scope-banner', row?.message ?? '');
     renderButtons();
 }
 
@@ -264,11 +489,21 @@ function cursorQuery(cursor, type) {
 async function loadRows(append = false) {
     if (!state.id) return;
     const version = ++state.version;
-    const page = await request('imports/' + state.id + '/items' + cursorQuery(append ? state.cursor : null, get('filter').value));
-    if (version !== state.version) return;
-    state.rows = append ? state.rows.concat(page.data) : page.data;
-    state.cursor = page.next_cursor;
-    renderMedia();
+    if (!append) {
+        state.loading = true;
+        renderMedia();
+    }
+    try {
+        const page = await request('imports/' + state.id + '/items' + cursorQuery(append ? state.cursor : null, get('filter').value));
+        if (version !== state.version) return;
+        state.rows = append ? state.rows.concat(page.data) : page.data;
+        state.cursor = page.next_cursor;
+    } finally {
+        if (version === state.version) {
+            state.loading = false;
+            renderMedia();
+        }
+    }
 }
 
 async function listImports(append = false) {
@@ -320,14 +555,29 @@ async function zip(selection) {
 }
 
 const report = error => show('notice', error.message);
+
+get('source').addEventListener('input', syncClearButton);
+get('clear-source').addEventListener('click', () => {
+    get('source').value = '';
+    syncClearButton();
+    get('source').focus();
+});
+for (const pill of document.querySelectorAll('.hero-pill')) {
+    pill.addEventListener('click', () => {
+        if (pill.disabled) return;
+        get('instagram-mode').value = pill.dataset.mode;
+        updateSource();
+    });
+}
 get('instagram-mode').addEventListener('change', updateSource);
+
 for (const tab of document.querySelectorAll('.platform-tab')) {
     tab.addEventListener('click', () => {
         if (state.platform === tab.dataset.platform) return;
         document.querySelector('.platform-tab[aria-current]').removeAttribute('aria-current');
         tab.setAttribute('aria-current', 'page');
         state.version++;
-        Object.assign(state, {platform: tab.dataset.platform, id: null, rows: [], cursor: null, importsCursor: null});
+        Object.assign(state, {platform: tab.dataset.platform, id: null, rows: [], cursor: null, importsCursor: null, loading: false});
         state.imports.clear();
         get('source').value = '';
         get('filter').value = '';
@@ -403,7 +653,7 @@ get('logout').onclick = async () => {
         state.imports.clear();
         state.selected.clear();
         state.qualities.clear();
-        Object.assign(state, {rows: [], id: null, cursor: null, importsCursor: null});
+        Object.assign(state, {rows: [], id: null, cursor: null, importsCursor: null, loading: false});
         get('export-status').hidden = true;
         get('account-dialog').close();
         updateAccount();
@@ -423,13 +673,14 @@ get('source-form').onsubmit = async event => {
         const source = platform === 'instagram_pro' ? get('instagram-edge').value : get('source').value;
         const row = await request('imports', 'POST', {platform, source});
         if (state.platform !== workspace) return;
-        state.imports.set(row.id, row);
-        state.id = row.id;
+        const fresh = await request('imports/' + row.id).catch(() => row);
+        state.imports.set(fresh.id, fresh);
+        state.id = fresh.id;
         state.rows = [];
         state.cursor = null;
-        show('source-result', 'Import requested.');
+        get('filter').value = '';
+        show('source-result', '');
         renderImports();
-        renderMedia();
         await loadRows();
     } catch (error) { show('source-result', error.message); }
     finally { submit.disabled = state.catalog[state.platform]?.available === false; }
@@ -438,6 +689,7 @@ get('imports').onchange = () => {
     state.id = Number(get('imports').value) || null;
     state.rows = [];
     state.cursor = null;
+    get('filter').value = '';
     renderMedia();
     loadRows().catch(report);
 };

@@ -114,6 +114,10 @@ function mediaFromPage(string $html, string $fallback, ?string $requestedCode, ?
             default => "/p/$code/",
         };
         $time = $node['taken_at_timestamp'] ?? $node['taken_at'] ?? $parent['taken_at_timestamp'] ?? $parent['taken_at'] ?? null;
+        $likes = $node['edge_liked_by']['count'] ?? $node['edge_media_preview_like']['count'] ?? $node['like_count']
+            ?? $parent['edge_liked_by']['count'] ?? $parent['edge_media_preview_like']['count'] ?? $parent['like_count'] ?? null;
+        $comments = $node['edge_media_to_comment']['count'] ?? $node['edge_media_preview_comment']['count'] ?? $node['comment_count']
+            ?? $parent['edge_media_to_comment']['count'] ?? $parent['edge_media_preview_comment']['count'] ?? $parent['comment_count'] ?? null;
         $asset = $isVideo ? $video : $image;
         $previous = $items[$id] ?? null;
         if ($previous && ($previous['asset'] || !$asset)) {
@@ -123,6 +127,8 @@ function mediaFromPage(string $html, string $fallback, ?string $requestedCode, ?
             'id' => $id, 'account' => $account, 'kind' => $kind, 'video' => $isVideo,
             'title' => mb_substr(trim(strip_tags($caption)), 0, 220),
             'time' => is_numeric($time) && $time > 0 ? (int) $time : null,
+            'likes' => is_numeric($likes) && $likes >= 0 ? (int) $likes : null,
+            'comments' => is_numeric($comments) && $comments >= 0 ? (int) $comments : null,
             'asset' => $asset, 'thumb' => $image, 'original' => INSTAGRAM . $path,
         ];
     };
@@ -193,16 +199,136 @@ function mediaFromPage(string $html, string $fallback, ?string $requestedCode, ?
     return array_values($items);
 }
 
+function compactInt(string $raw): ?int {
+    $clean = str_replace([',', ' '], '', trim($raw));
+    if (!preg_match('/^(\d+(?:\.\d+)?)([KMB])?$/iD', $clean, $m)) {
+        return null;
+    }
+    $value = (float) $m[1];
+    $multiplier = match (strtoupper($m[2] ?? '')) {
+        'K' => 1_000,
+        'M' => 1_000_000,
+        'B' => 1_000_000_000,
+        default => 1,
+    };
+    return (int) round($value * $multiplier);
+}
+
+function profileFromPage(string $html, string $fallback): array {
+    if ($html === '') {
+        return [];
+    }
+    $doc = document($html);
+    $profile = [];
+    $visit = static function (array $node) use (&$profile, $fallback): void {
+        $username = $node['username'] ?? null;
+        if (is_string($username) && strcasecmp($username, $fallback) === 0
+            && (isset($node['profile_pic_url']) || isset($node['followers_count']) || isset($node['posts_count']))) {
+            $avatar = mediaUrl($node['profile_pic_url_hd'] ?? $node['profile_pic_url'] ?? null);
+            $profile['username'] ??= strtolower($username);
+            if (!empty($node['full_name']) && is_string($node['full_name'])) {
+                $profile['full_name'] ??= mb_substr(trim($node['full_name']), 0, 120);
+            }
+            if ($avatar) {
+                $profile['avatar'] ??= $avatar;
+            }
+            if (isset($node['is_verified']) && is_bool($node['is_verified'])) {
+                $profile['is_verified'] ??= $node['is_verified'];
+            }
+            if (isset($node['followers_count']) && is_numeric($node['followers_count'])) {
+                $profile['followers_count'] ??= (int) $node['followers_count'];
+            }
+            if (isset($node['posts_count']) && is_numeric($node['posts_count'])) {
+                $profile['posts_count'] ??= (int) $node['posts_count'];
+            }
+            if (!empty($node['biography']) && is_string($node['biography'])) {
+                $profile['bio'] ??= mb_substr(trim($node['biography']), 0, 300);
+            }
+        }
+        if (isset($node['edge_owner_to_timeline_media']['count']) && is_numeric($node['edge_owner_to_timeline_media']['count'])) {
+            $profile['posts_count'] ??= (int) $node['edge_owner_to_timeline_media']['count'];
+        }
+        if (isset($node['edge_followed_by']['count']) && is_numeric($node['edge_followed_by']['count']) && empty($profile['followers_count'])) {
+            $profile['followers_count'] = (int) $node['edge_followed_by']['count'];
+        }
+    };
+    foreach ($doc->getElementsByTagName('script') as $script) {
+        $body = trim($script->textContent);
+        if ($body === '' || (!str_contains($body, 'profile_pic_url') && !str_contains($body, 'posts_count') && !str_contains($body, 'followers_count'))) {
+            continue;
+        }
+        $json = json_decode($body, true, 512, JSON_BIGINT_AS_STRING);
+        if (is_array($json)) {
+            readEmbedded($json, $visit);
+        } elseif (preg_match_all('~"(?:[^"\\\\]++|\\\\.)*+"~s', $body, $strings)) {
+            foreach ($strings[0] as $string) {
+                if (str_contains($string, 'profile_pic_url') || str_contains($string, 'posts_count') || str_contains($string, 'followers_count')) {
+                    readEmbedded(json_decode($string, true), $visit);
+                }
+            }
+        }
+    }
+    if ($profile) {
+        $profile['username'] ??= strtolower($fallback);
+        $profile['url'] = INSTAGRAM . '/' . $profile['username'] . '/';
+    }
+    return $profile;
+}
+
+function profileFromOg(string $html, string $fallback): array {
+    if ($html === '') {
+        return [];
+    }
+    $doc = document($html);
+    $meta = [];
+    foreach ($doc->getElementsByTagName('meta') as $tag) {
+        $prop = $tag->getAttribute('property');
+        if ($prop !== '') {
+            $meta[$prop] = html_entity_decode($tag->getAttribute('content'), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+    }
+    $profile = [];
+    $description = $meta['og:description'] ?? '';
+    if (preg_match('/\b([\d.,]+[KMB]?)\s+Followers\b/i', $description, $m)) {
+        $profile['followers_count'] = compactInt($m[1]);
+    }
+    if (preg_match('/\b([\d.,]+[KMB]?)\s+Following\b/i', $description, $m)) {
+        $profile['following_count'] = compactInt($m[1]);
+    }
+    if (preg_match('/\b([\d.,]+[KMB]?)\s+Posts\b/i', $description, $m)) {
+        $profile['posts_count'] = compactInt($m[1]);
+    }
+    $title = $meta['og:title'] ?? '';
+    if (preg_match('/^(.*?)\s*\(@([A-Za-z0-9._]{1,30})\)/u', $title, $m)) {
+        if (trim($m[1]) !== '') {
+            $profile['full_name'] = mb_substr(trim($m[1]), 0, 120);
+        }
+        $profile['username'] = strtolower($m[2]);
+    }
+    $avatar = mediaUrl($meta['og:image'] ?? null);
+    if ($avatar) {
+        $profile['avatar'] = $avatar;
+    }
+    $profile = array_filter($profile, static fn (mixed $v): bool => $v !== null && $v !== '');
+    if ($profile) {
+        $profile['username'] ??= strtolower($fallback);
+        $profile['url'] = INSTAGRAM . '/' . $profile['username'] . '/';
+    }
+    return $profile;
+}
+
 function parseSource(string $source): array {
     $source = trim($source);
     if (preg_match('~^(?:https?://)?(?:www\.|m\.)?instagram\.com/(.*)$~iD', $source, $match)) {
         $path = trim(preg_split('/[?#]/', $match[1], 2)[0], '/');
-        if (preg_match('~^(?:[A-Za-z0-9._]{1,30}/)?(p|reel|reels|tv)/([A-Za-z0-9_-]{5,30})$~D', $path, $parts)) {
-            $type = in_array($parts[1], ['reel', 'reels'], true) ? 'reel' : 'post';
-            $segment = $parts[1] === 'tv' ? 'tv' : ($type === 'reel' ? 'reel' : 'p');
+        $path = preg_replace('~/embed(?:/captioned)?$~iD', '', $path);
+        if (preg_match('~^(?:[A-Za-z0-9._]{1,30}/)?(p|reel|reels|tv)/([A-Za-z0-9_-]{5,30})$~iD', $path, $parts)) {
+            $segmentRaw = strtolower($parts[1]);
+            $type = in_array($segmentRaw, ['reel', 'reels'], true) ? 'reel' : 'post';
+            $segment = $segmentRaw === 'tv' ? 'tv' : ($type === 'reel' ? 'reel' : 'p');
             return ["/$segment/{$parts[2]}/", 'Instagram', $parts[2], $type];
         }
-        if (preg_match('~^stories/([A-Za-z0-9._]{1,30})/(\d{5,30})$~D', $path, $parts)) {
+        if (preg_match('~^stories/([A-Za-z0-9._]{1,30})/(\d{5,30})$~iD', $path, $parts)) {
             $account = strtolower($parts[1]);
             return ["/stories/$account/{$parts[2]}/", $account, $parts[2], 'story'];
         }
@@ -220,11 +346,20 @@ function lookup(string $source): array {
     [$path, $fallback, $code, $kind] = parseSource($source);
     $paths = $kind === 'story' ? [$path] : [$path . 'embed/', $path];
     $items = [];
+    $profile = [];
     $status = 0;
     foreach ($paths as $candidate) {
         [$status, $html] = publicHtml($candidate);
         if (in_array($status, [401, 403, 429], true)) {
             break;
+        }
+        if ($code === null && $html !== '') {
+            if (!$profile) {
+                $profile = profileFromPage($html, $fallback);
+            }
+            if (empty($profile['following_count']) && $candidate === $path) {
+                $profile = array_replace(profileFromOg($html, $fallback), $profile);
+            }
         }
         $found = mediaFromPage($html, $fallback, $code, $kind);
         foreach ($found as $item) {
@@ -234,6 +369,21 @@ function lookup(string $source): array {
         }
         if ($items && (!$code || array_filter($items, static fn(array $item): bool => $item['asset'] !== null))) {
             break;
+        }
+    }
+    if ($code === null && $profile && empty($profile['following_count'])) {
+        try {
+            [, $profileHtml] = publicHtml($path);
+            if ($profileHtml !== '') {
+                $og = profileFromOg($profileHtml, $fallback);
+                foreach (['following_count', 'followers_count', 'posts_count', 'full_name', 'avatar'] as $key) {
+                    if (!isset($profile[$key]) && isset($og[$key])) {
+                        $profile[$key] = $og[$key];
+                    }
+                }
+            }
+        } catch (RuntimeException) {
+            // Optional metadata enrichment must not fail the import.
         }
     }
     if ($items) {
@@ -263,10 +413,14 @@ function lookup(string $source): array {
         if ($code && count($items) > 1 && isset($items[$code . '-1'])) {
             unset($items[$code]);
         }
+        $topLevelCount = count(array_unique(array_column($items, 'original')));
+        $totalPosts = $profile['posts_count'] ?? null;
         $message = !$code
-            ? 'Recent public items only. Complete history and active stories require another source.'
+            ? ($totalPosts && $totalPosts > $topLevelCount
+                ? "Showing {$topLevelCount} of {$totalPosts} recent public posts (" . count($items) . ' media files). Instagram limits public embeds to recent posts — connect a professional account for full history and stories.'
+                : 'Recent public items only. Complete history and active stories require another source.')
             : (array_filter($items, static fn(array $item): bool => $item['asset'] === null) ? 'Instagram supplied a preview without a downloadable original.' : '');
-        return ['items' => array_values($items), 'message' => $message];
+        return ['items' => array_values($items), 'profile' => $profile ?: null, 'message' => $message];
     }
     $message = match ($status) {
         429 => 'Instagram is rate limiting public requests. Try again later.',
@@ -275,5 +429,5 @@ function lookup(string $source): array {
         default => $kind === 'story' ? 'Instagram did not expose this story publicly.'
             : 'Instagram exposed no downloadable media for this source. Try a public post link.',
     };
-    return ['items' => [], 'message' => $message];
+    return ['items' => [], 'profile' => $profile ?: null, 'message' => $message];
 }

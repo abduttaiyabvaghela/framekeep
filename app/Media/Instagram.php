@@ -26,9 +26,17 @@ class Instagram
                 default => $item['video'] ? 'video' : 'photo',
             }, 'title' => $item['title'] ?: 'Instagram media', 'permalink' => $item['original'],
             'thumbnail' => $item['thumb'], 'published_at' => $item['time'] ? gmdate(DATE_ATOM, $item['time']) : null,
+            'likes_count' => $item['likes'] ?? null,
+            'comments_count' => $item['comments'] ?? null,
             'variants' => $item['asset'] ? [['label' => 'Original', 'url' => $item['asset']]] : [],
         ], $data['items']);
 
-        return new ImportPage(str_starts_with($source, 'https://') ? 'Instagram media' : '@'.$source, $items, null, $data['message']);
+        return new ImportPage(
+            str_starts_with($source, 'https://') ? 'Instagram media' : '@'.$source,
+            $items,
+            null,
+            $data['message'],
+            $data['profile'] ?? null,
+        );
     }
 }

@@ -21,82 +21,165 @@
         </nav>
     </aside>
     <main id="workspace" data-platform="instagram">
-        <header class="top"><strong id="platform-name">Instagram</strong><div><button id="plans" type="button" class="button subtle">Plans</button>
-            <button id="account" type="button" class="button primary">Sign in</button></div></header>
-        <div class="content">
-            <section class="hero">
-                <div class="hero-copy">
-                    <h1 id="platform-heading">Your Instagram library</h1>
-                    <p id="platform-description">Browse available public media or connect a professional account to import your own posts, reels, and active stories.</p>
+        <header class="top">
+            <strong id="platform-name">Instagram</strong>
+            <div>
+                <span id="provider-status" class="provider-status" hidden></span>
+                <button id="plans" type="button" class="button subtle">Plans</button>
+                <button id="account" type="button" class="button primary">Sign in</button>
+            </div>
+        </header>
+
+        <section class="hero hero-search">
+            <div class="hero-inner">
+                <div id="instagram-mode-pills" class="hero-pills" role="group" aria-label="Instagram source mode">
+                    <button type="button" class="hero-pill active" data-mode="instagram">Public Profile / Link</button>
+                    <button type="button" class="hero-pill" data-mode="instagram_pro" id="instagram-pro-pill">Connected Account</button>
                 </div>
-                <img class="library-hero-image" src="{{ asset('assets/sample/alpine.jpg') }}" alt="">
-            </section>
-            <section class="sources" id="source-panel" aria-labelledby="source-title">
-                <div class="source-head"><div><h2 id="source-title">Import from Instagram</h2><p id="source-hint">Enter a public username or a direct Instagram link.</p></div><span id="provider-status" class="provider-status" hidden></span></div>
-                <div id="instagram-actions" class="connection-card">
-                    <div><strong id="instagram-connection-title">Instagram account</strong><p id="instagram-connection-note">Connect your professional account to import your own media.</p></div>
-                    <button type="button" class="button subtle" id="instagram-connect" disabled>Connect Instagram</button>
-                    <button type="button" class="button subtle" id="instagram-disconnect" hidden>Disconnect</button>
-                </div>
-                <form id="source-form" class="source-row">
-                    <label id="instagram-mode-group" class="source-input-group">Instagram source
-                        <select id="instagram-mode">
-                            <option value="instagram">Public profile or link</option>
-                            <option value="instagram_pro" id="instagram-pro-option" disabled>My connected account</option>
+                <h1 id="platform-heading">Instagram Media Library</h1>
+                <p id="platform-description">Browse public photos, videos, and reels — or connect your professional account for full history and stories.</p>
+
+                <form id="source-form" class="pill-search">
+                    <label id="instagram-mode-group" class="sr-only" for="instagram-mode">Instagram source</label>
+                    <select id="instagram-mode" class="sr-only" aria-hidden="true" tabindex="-1">
+                        <option value="instagram">Public profile or link</option>
+                        <option value="instagram_pro" id="instagram-pro-option" disabled>My connected account</option>
+                    </select>
+                    <label class="pill-input-wrap" id="source-group">
+                        <span id="source-label" class="sr-only">Username or link</span>
+                        <input id="source" autocomplete="off" placeholder="@username or Instagram link" required>
+                    </label>
+                    <label class="pill-input-wrap" id="instagram-edge-group" hidden>
+                        <span class="sr-only">Media</span>
+                        <select id="instagram-edge" class="pill-select">
+                            <option value="media">Posts and reels</option>
+                            <option value="stories">Active stories</option>
                         </select>
                     </label>
-                    <label class="source-input-group grow"><span id="source-label">Username or link</span>
-                        <input id="source" autocomplete="off" placeholder="@username" required>
-                    </label>
-                    <label class="source-input-group grow" id="instagram-edge-group" hidden>Media
-                        <select id="instagram-edge"><option value="media">Posts and reels</option><option value="stories">Active stories</option></select>
-                    </label>
-                    <button id="fetch-media" class="button primary" type="submit">Import media</button>
+                    <button type="button" id="clear-source" class="pill-clear" hidden>× Clear</button>
+                    <button id="fetch-media" class="pill-submit" type="submit">Import media</button>
                 </form>
-                <p id="source-result" class="hint" role="status" hidden></p>
-            </section>
+
+                <p id="source-hint" class="hero-hint">Enter a public username or a direct post, reel, or story link.</p>
+                <p id="source-result" class="hero-status" role="status" hidden></p>
+            </div>
+        </section>
+
+        <div class="content">
+            <div id="instagram-actions" class="connection-card">
+                <div>
+                    <strong id="instagram-connection-title">Instagram professional account</strong>
+                    <p id="instagram-connection-note">Connect your professional account to import all your posts, reels, and active stories.</p>
+                </div>
+                <button type="button" class="button subtle" id="instagram-connect" disabled>Connect Instagram</button>
+                <button type="button" class="button subtle" id="instagram-disconnect" hidden>Disconnect</button>
+            </div>
+
             <section id="library-panel" class="library" aria-labelledby="library-title">
                 <header class="library-head">
-                    <div><h2 id="library-title">Library</h2><p id="library-summary">Sign in and choose a source to start.</p></div>
-                    <button id="download-all" class="button primary" disabled type="button">Download all</button>
+                    <div>
+                        <h2 id="library-title">Search result</h2>
+                        <p id="library-summary">Sign in and choose a source to start.</p>
+                    </div>
+                    <div class="library-head-actions">
+                        <label class="compact-select"><span>Import</span><select id="imports"><option value="">No imports yet</option></select></label>
+                        <button id="download-all" class="button primary" disabled type="button">Download all ZIP</button>
+                    </div>
                 </header>
-                <div class="toolbar">
-                    <label class="source-input-group">Import <select id="imports"><option value="">No imports yet</option></select></label>
-                    <label class="source-input-group">Media type <select id="filter">
-                        <option value="">All media</option><option value="photo">Photos</option><option value="video">Videos</option>
-                        <option value="reel">Reels</option><option value="story">Stories</option>
-                    </select></label>
+
+                <section id="profile-card" class="profile-card" aria-label="Imported profile" hidden>
+                    <div class="profile-avatar-ring">
+                        <img id="profile-avatar" alt="" referrerpolicy="no-referrer" hidden>
+                        <span id="profile-avatar-fallback" aria-hidden="true">@</span>
+                    </div>
+                    <div class="profile-meta">
+                        <div class="profile-handle-row">
+                            <a id="profile-handle" target="_blank" rel="noopener noreferrer"></a>
+                            <span id="profile-verified" class="verified-badge" title="Verified account" hidden>✓</span>
+                            <a id="profile-external" class="profile-ext" target="_blank" rel="noopener noreferrer" aria-label="Open on Instagram">↗</a>
+                        </div>
+                        <ul id="profile-stats" class="profile-stats" hidden></ul>
+                        <p id="profile-name" class="profile-name" hidden></p>
+                        <p id="profile-bio" class="profile-bio" hidden></p>
+                    </div>
+                </section>
+
+                <p id="scope-banner" class="scope-banner" role="note" hidden></p>
+
+                <div class="category-bar" id="filter-bar">
+                    <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Media type filter"></div>
+                    <label class="sr-only" for="filter">Media type</label>
+                    <select id="filter" class="sr-only" aria-hidden="true" tabindex="-1">
+                        <option value="">All</option>
+                        <option value="photo">Photos</option>
+                        <option value="video">Videos</option>
+                        <option value="reel">Reels</option>
+                        <option value="story">Stories</option>
+                    </select>
                 </div>
-                <div class="selection-row"><label><input id="select-visible" type="checkbox" disabled> Select visible</label>
-                    <button id="download-selected" class="button plain" disabled type="button">Download selected <span id="selection-count">0</span></button></div>
-                <div id="gallery" class="gallery" aria-live="polite"></div>
+
+                <div class="selection-row">
+                    <label><input id="select-visible" type="checkbox" disabled> Select visible</label>
+                    <button id="download-selected" class="button plain" disabled type="button">Download selected <span id="selection-count">0</span></button>
+                </div>
+
+                <div id="gallery" class="gallery media-grid" aria-live="polite"></div>
                 <p id="empty" class="empty">No media has been imported yet.</p>
-                <div class="library-more"><button id="load-more" class="button subtle" hidden type="button">Load more</button>
-                    <button id="more-imports" class="button subtle" hidden type="button">Older imports</button></div>
+
+                <div class="library-more">
+                    <button id="load-more" class="button subtle" hidden type="button">Load more</button>
+                    <button id="more-imports" class="button subtle" hidden type="button">Older imports</button>
+                </div>
+
                 <section id="export-status" class="sources" aria-live="polite" hidden>
-                    <p id="export-message"></p><a id="export-link" class="button primary" hidden>Download ZIP</a>
+                    <p id="export-message"></p>
+                    <a id="export-link" class="button primary" hidden>Download ZIP</a>
                 </section>
             </section>
         </div>
     </main>
 </div>
+
+<dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-title">
+    <div class="preview-head">
+        <div>
+            <h2 id="preview-title">Media preview</h2>
+            <p id="preview-meta" class="preview-meta"></p>
+        </div>
+        <button type="button" class="icon-button" data-close aria-label="Close preview">×</button>
+    </div>
+    <div id="preview-media" class="preview-stage"></div>
+    <p id="preview-caption" class="preview-caption"></p>
+    <div class="dialog-actions">
+        <a id="preview-original" target="_blank" rel="noopener noreferrer">Open original ↗</a>
+        <button id="preview-download" class="button ig-download" type="button">Download</button>
+    </div>
+</dialog>
+
 <dialog id="account-dialog">
-    <div class="dialog-head"><div><h2 id="account-title">Sign in to Framekeep</h2><p id="account-description"></p></div>
-        <button type="button" class="icon-button" data-close aria-label="Close">×</button></div>
+    <div class="dialog-head">
+        <div><h2 id="account-title">Sign in to Framekeep</h2><p id="account-description"></p></div>
+        <button type="button" class="icon-button" data-close aria-label="Close">×</button>
+    </div>
     <form id="account-form" class="account-form">
         <label for="email">Email</label><input id="email" type="email" autocomplete="email" required maxlength="254">
         <div id="password-group"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required maxlength="72"></div>
         <div id="password-confirm-group" hidden><label for="password-confirmation">Confirm new password</label><input id="password-confirmation" type="password" autocomplete="new-password" maxlength="72"></div>
-        <div class="dialog-actions"><button type="button" class="button plain" id="forgot-password">Forgot password?</button>
+        <div class="dialog-actions">
+            <button type="button" class="button plain" id="forgot-password">Forgot password?</button>
             <button type="button" class="button subtle" id="change-auth-mode">Create account</button>
-            <button type="submit" class="button primary" id="submit-account">Sign in</button></div>
+            <button type="submit" class="button primary" id="submit-account">Sign in</button>
+        </div>
     </form>
     <div id="account-actions" class="dialog-actions" hidden><button id="logout" type="button" class="button subtle">Sign out</button></div>
     <p id="account-message" class="form-status" role="status"></p>
 </dialog>
+
 <dialog id="plans-dialog">
-    <div class="dialog-head"><div><h2>Framekeep Pro</h2><p id="offer">USD $20 per year</p></div>
-        <button type="button" class="icon-button" data-close aria-label="Close">×</button></div>
+    <div class="dialog-head">
+        <div><h2>Framekeep Pro</h2><p id="offer">USD $20 per year</p></div>
+        <button type="button" class="icon-button" data-close aria-label="Close">×</button>
+    </div>
     <ul><li>Import from multiple sources</li><li>Download selected files or an entire import as a ZIP</li></ul>
     <p id="checkout-status" class="form-status" role="status">Checkout is currently disabled.</p>
     <div class="dialog-actions" id="checkout-gateways" hidden>
@@ -104,6 +187,7 @@
         <button class="button subtle" type="button" data-gateway="razorpay" hidden>Test with Razorpay</button>
     </div>
 </dialog>
+
 <p id="notice" class="notice" role="status" hidden></p>
 </body>
 </html>

@@ -137,9 +137,17 @@ class LibraryTest extends TestCase
             ->assertJsonValidationErrors('source');
 
         $html = '<html><body><script type="application/json">'.json_encode([
+            'username' => 'creator',
+            'full_name' => 'Creator Name',
+            'is_verified' => true,
+            'profile_pic_url' => 'https://scontent.cdninstagram.com/v/avatar.jpg',
+            'followers_count' => 12417,
+            'posts_count' => 166,
             'shortcode' => 'C12345abc',
             'owner' => ['username' => 'creator'],
             'caption' => ['text' => 'Alpine carousel'],
+            'edge_liked_by' => ['count' => 502],
+            'edge_media_to_comment' => ['count' => 9],
             'taken_at' => 1700000100,
             'carousel_media' => [
                 ['image_versions2' => ['candidates' => [['url' => 'https://scontent.cdninstagram.com/v/slide1.jpg']]]],
@@ -152,11 +160,24 @@ class LibraryTest extends TestCase
         ]).'</script></body></html>';
 
         $parsed = \App\Media\InstagramEmbed\mediaFromPage($html, 'creator', 'C12345abc', 'post');
-        $this->assertCount(2, $parsed);
+        $profile = \App\Media\InstagramEmbed\profileFromPage($html, 'creator');
+        $og = \App\Media\InstagramEmbed\profileFromOg(
+            '<html><head><meta property="og:description" content="12K Followers, 1,431 Following, 166 Posts - See Instagram photos"></head></html>',
+            'creator'
+        );
+        $profile['following_count'] = $og['following_count'];
 
-        $this->app->instance(\App\Media\Instagram::class, new class($parsed) extends \App\Media\Instagram
+        $this->assertCount(2, $parsed);
+        $this->assertSame(502, $parsed[0]['likes']);
+        $this->assertSame(9, $parsed[0]['comments']);
+        $this->assertSame('Creator Name', $profile['full_name']);
+        $this->assertSame(12417, $profile['followers_count']);
+        $this->assertSame(1431, $profile['following_count']);
+        $this->assertSame(166, $profile['posts_count']);
+
+        $this->app->instance(\App\Media\Instagram::class, new class($parsed, $profile) extends \App\Media\Instagram
         {
-            public function __construct(private array $parsed) {}
+            public function __construct(private array $parsed, private array $profile) {}
 
             public function page(string $source): \App\Media\ImportPage
             {
@@ -168,10 +189,12 @@ class LibraryTest extends TestCase
                     'permalink' => $item['original'],
                     'thumbnail' => $item['thumb'],
                     'published_at' => $item['time'] ? gmdate(DATE_ATOM, $item['time']) : null,
+                    'likes_count' => $item['likes'],
+                    'comments_count' => $item['comments'],
                     'variants' => $item['asset'] ? [['label' => 'Original', 'url' => $item['asset']]] : [],
                 ], $this->parsed);
 
-                return new \App\Media\ImportPage('Instagram media', $items, null, '');
+                return new \App\Media\ImportPage('Instagram media', $items, null, '', $this->profile);
             }
 
             public ?string $seen = null;
@@ -185,10 +208,20 @@ class LibraryTest extends TestCase
             ->json('id');
 
         $this->assertSame('https://www.instagram.com/p/C12345abc/', $this->app->make(\App\Media\Instagram::class)->seen);
-        $this->getJson("/api/v1/imports/$id")->assertOk()->assertJsonPath('status', 'completed');
+        $this->getJson("/api/v1/imports/$id")->assertOk()
+            ->assertJsonPath('status', 'completed')
+            ->assertJsonPath('profile.username', 'creator')
+            ->assertJsonPath('profile.posts_count', 166)
+            ->assertJsonPath('profile.followers_count', 12417)
+            ->assertJsonPath('profile.following_count', 1431)
+            ->assertJsonPath('counts.all', 2)
+            ->assertJsonPath('counts.photo', 1)
+            ->assertJsonPath('counts.video', 1);
         $this->getJson("/api/v1/imports/$id/items")->assertOk()
             ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.type', 'photo')
+            ->assertJsonPath('data.0.likes_count', 502)
+            ->assertJsonPath('data.0.comments_count', 9)
             ->assertJsonPath('data.1.type', 'video')
             ->assertJsonPath('data.1.qualities.0.label', 'Original');
     }

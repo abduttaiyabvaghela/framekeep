@@ -8,9 +8,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MediaImport extends Model
 {
-    protected $fillable = ['user_id', 'platform', 'source', 'status', 'label', 'cursor', 'pages', 'message'];
+    protected $fillable = ['user_id', 'platform', 'source', 'status', 'label', 'profile', 'cursor', 'pages', 'message'];
 
     protected $hidden = ['user_id', 'cursor'];
+
+    protected function casts(): array
+    {
+        return ['profile' => 'array'];
+    }
 
     public function user(): BelongsTo
     {

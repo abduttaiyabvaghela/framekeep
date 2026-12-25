@@ -87,8 +87,13 @@ class InstagramProfessional
         }
         $next = ! empty($page['paging']['next']) ? ($page['paging']['cursors']['after'] ?? null) : null;
 
-        return new ImportPage('@'.$connection->username.($edge === 'stories' ? ' · Stories' : ' · Posts and reels'),
-            $items, is_string($next) && $next !== '' ? ['after' => $next] : null);
+        return new ImportPage(
+            '@'.$connection->username.($edge === 'stories' ? ' · Stories' : ' · Posts and reels'),
+            $items,
+            is_string($next) && $next !== '' ? ['after' => $next] : null,
+            null,
+            ['username' => $connection->username, 'url' => 'https://www.instagram.com/'.$connection->username.'/'],
+        );
     }
 
     private function graph(string $path): string

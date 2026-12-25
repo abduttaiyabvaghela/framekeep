@@ -28,7 +28,21 @@ class ImportController
                 : [$platform]);
         }
 
-        return response()->json($query->orderByDesc('id')->cursorPaginate(25));
+        $page = $query->orderByDesc('id')->cursorPaginate(25);
+        $ids = collect($page->items())->pluck('id')->all();
+        $countsByImport = $ids === [] ? [] : MediaItem::whereIn('media_import_id', $ids)
+            ->selectRaw('media_import_id, type, COUNT(*) as total')
+            ->groupBy('media_import_id', 'type')
+            ->get()
+            ->groupBy('media_import_id')
+            ->map(fn ($rows) => $rows->pluck('total', 'type')->map(fn ($n) => (int) $n)->all())
+            ->all();
+        $page->through(function (MediaImport $row) use ($countsByImport): array {
+            $counts = $countsByImport[$row->id] ?? [];
+            return $row->toArray() + ['counts' => ['all' => array_sum($counts)] + $counts];
+        });
+
+        return response()->json($page);
     }
 
     public function store(Request $request, Usage $usage): JsonResponse
@@ -72,7 +86,15 @@ class ImportController
 
     public function show(Request $request, int $import): JsonResponse
     {
-        return response()->json($this->owned($request, $import));
+        $row = $this->owned($request, $import);
+        $counts = $row->items()
+            ->selectRaw('type, COUNT(*) as total')
+            ->groupBy('type')
+            ->pluck('total', 'type')
+            ->map(fn ($n) => (int) $n)
+            ->all();
+
+        return response()->json($row->toArray() + ['counts' => ['all' => array_sum($counts)] + $counts]);
     }
 
     public function items(Request $request, int $import): JsonResponse
@@ -86,6 +108,8 @@ class ImportController
             'id' => $item->id, 'import_id' => $item->media_import_id, 'type' => $item->type, 'title' => $item->title,
             'permalink' => $item->permalink, 'thumbnail' => $item->thumbnail,
             'published_at' => $item->published_at?->toAtomString(),
+            'likes_count' => $item->likes_count,
+            'comments_count' => $item->comments_count,
             'qualities' => array_map(fn (array $variant, int $index) => ['id' => $index, 'label' => $variant['label']],
                 $item->variants, array_keys($item->variants)),
         ]);

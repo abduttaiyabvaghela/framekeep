@@ -86,16 +86,27 @@ class ProcessImport implements ShouldQueue
                         'remote_id' => $item['remote_id'],
                         'type' => $item['type'], 'title' => mb_substr($item['title'], 0, 255),
                         'permalink' => $item['permalink'], 'thumbnail' => $platform->mediaUrl($item['thumbnail']),
-                        'published_at' => $published, 'variants' => json_encode($variants, JSON_THROW_ON_ERROR),
+                        'published_at' => $published,
+                        'likes_count' => isset($item['likes_count']) && is_numeric($item['likes_count']) ? max(0, (int) $item['likes_count']) : null,
+                        'comments_count' => isset($item['comments_count']) && is_numeric($item['comments_count']) ? max(0, (int) $item['comments_count']) : null,
+                        'variants' => json_encode($variants, JSON_THROW_ON_ERROR),
                     ];
                 }
                 foreach (array_chunk(array_values($rows), 50) as $batch) {
                     $import->items()->upsert($batch, ['media_import_id', 'remote_id'],
-                        ['type', 'title', 'permalink', 'thumbnail', 'published_at', 'variants']);
+                        ['type', 'title', 'permalink', 'thumbnail', 'published_at', 'likes_count', 'comments_count', 'variants']);
                 }
-                $import->update(['status' => $next ? 'running' : 'completed', 'label' => mb_substr($page->label, 0, 255),
-                    'pages' => $import->pages + 1, 'cursor' => $next ? json_encode($page->cursor, JSON_THROW_ON_ERROR) : null,
-                    'message' => $next || ! $page->cursor ? $page->message : 'The provider pagination limit was reached.']);
+                $updates = [
+                    'status' => $next ? 'running' : 'completed',
+                    'label' => mb_substr($page->label, 0, 255),
+                    'pages' => $import->pages + 1,
+                    'cursor' => $next ? json_encode($page->cursor, JSON_THROW_ON_ERROR) : null,
+                    'message' => $next || ! $page->cursor ? $page->message : 'The provider pagination limit was reached.',
+                ];
+                if ($page->profile !== null) {
+                    $updates['profile'] = $page->profile;
+                }
+                $import->update($updates);
             }, 3);
         } finally {
             $lock->release();
